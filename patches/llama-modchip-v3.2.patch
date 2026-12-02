@@ -6504,7 +6504,7 @@ index 1dbbe32..183a4c0 100644
  typedef struct {
      ggml_half d;           // delta
 diff --git a/ggml/src/ggml-cpu/arch/x86/quants.c b/ggml/src/ggml-cpu/arch/x86/quants.c
-index 594da26..21dfad0 100644
+index 594da26..45cf0e9 100644
 --- a/ggml/src/ggml-cpu/arch/x86/quants.c
 +++ b/ggml/src/ggml-cpu/arch/x86/quants.c
 @@ -22,6 +22,17 @@
@@ -7512,7 +7512,7 @@ index 594da26..21dfad0 100644
  
      const __m128i values128 = _mm_loadu_si128((const __m128i*)kvalues_iq4nl);
      const __m128i m4b  = _mm_set1_epi8(0x0f);
-@@ -4188,3 +4785,3300 @@ void ggml_vec_dot_iq4_xs_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const v
+@@ -4188,3 +4785,3306 @@ void ggml_vec_dot_iq4_xs_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const v
      ggml_vec_dot_iq4_xs_q8_K_generic(n, s, bs, vx, bx, vy, by, nrc);
  #endif
  }
@@ -10551,6 +10551,12 @@ index 594da26..21dfad0 100644
 +    }
 +}
 +
++static inline int32_t mc_load_i32_u(const void * p) {
++    int32_t v;
++    memcpy(&v, p, sizeof(v));
++    return v;
++}
++
 +static inline void mc_run_packed_strip_32(
 +        int k_cnt, const __m256i * GGML_RESTRICT uA, const __m256 * GGML_RESTRICT dxA,
 +        const mc_b8_blk_t * GGML_RESTRICT bp,
@@ -10572,26 +10578,26 @@ index 594da26..21dfad0 100644
 +        __m256 f5 = first_k ? _mm256_setzero_ps() : _mm256_loadu_ps(dst_cols[j + 5] + r0);
 +        for (int b = 0; b < k_cnt; ++b) {
 +            const __m256i * ub = uA + b * 8;
-+            __m256i i0 = _mm256_set1_epi32(bias_scalar == 16 ? b0[b].neg16_sum : (b0[b].neg16_sum << 3));
-+            __m256i i1 = _mm256_set1_epi32(bias_scalar == 16 ? b1[b].neg16_sum : (b1[b].neg16_sum << 3));
-+            __m256i i2 = _mm256_set1_epi32(bias_scalar == 16 ? b2[b].neg16_sum : (b2[b].neg16_sum << 3));
-+            __m256i i3 = _mm256_set1_epi32(bias_scalar == 16 ? b3[b].neg16_sum : (b3[b].neg16_sum << 3));
-+            __m256i i4 = _mm256_set1_epi32(bias_scalar == 16 ? b4[b].neg16_sum : (b4[b].neg16_sum << 3));
-+            __m256i i5 = _mm256_set1_epi32(bias_scalar == 16 ? b5[b].neg16_sum : (b5[b].neg16_sum << 3));
-+            const int32_t * p0 = (const int32_t *) b0[b].qs;
-+            const int32_t * p1 = (const int32_t *) b1[b].qs;
-+            const int32_t * p2 = (const int32_t *) b2[b].qs;
-+            const int32_t * p3 = (const int32_t *) b3[b].qs;
-+            const int32_t * p4 = (const int32_t *) b4[b].qs;
-+            const int32_t * p5 = (const int32_t *) b5[b].qs;
++            __m256i i0 = _mm256_set1_epi32(bias_scalar == 16 ? b0[b].neg16_sum : (b0[b].neg16_sum * 8));
++            __m256i i1 = _mm256_set1_epi32(bias_scalar == 16 ? b1[b].neg16_sum : (b1[b].neg16_sum * 8));
++            __m256i i2 = _mm256_set1_epi32(bias_scalar == 16 ? b2[b].neg16_sum : (b2[b].neg16_sum * 8));
++            __m256i i3 = _mm256_set1_epi32(bias_scalar == 16 ? b3[b].neg16_sum : (b3[b].neg16_sum * 8));
++            __m256i i4 = _mm256_set1_epi32(bias_scalar == 16 ? b4[b].neg16_sum : (b4[b].neg16_sum * 8));
++            __m256i i5 = _mm256_set1_epi32(bias_scalar == 16 ? b5[b].neg16_sum : (b5[b].neg16_sum * 8));
++            const int8_t * p0 = b0[b].qs;
++            const int8_t * p1 = b1[b].qs;
++            const int8_t * p2 = b2[b].qs;
++            const int8_t * p3 = b3[b].qs;
++            const int8_t * p4 = b4[b].qs;
++            const int8_t * p5 = b5[b].qs;
 +            for (int g = 0; g < 8; ++g) {
 +                const __m256i ua = ub[g];
-+                i0 = _mm256_dpbusd_avx_epi32(i0, ua, _mm256_set1_epi32(p0[g]));
-+                i1 = _mm256_dpbusd_avx_epi32(i1, ua, _mm256_set1_epi32(p1[g]));
-+                i2 = _mm256_dpbusd_avx_epi32(i2, ua, _mm256_set1_epi32(p2[g]));
-+                i3 = _mm256_dpbusd_avx_epi32(i3, ua, _mm256_set1_epi32(p3[g]));
-+                i4 = _mm256_dpbusd_avx_epi32(i4, ua, _mm256_set1_epi32(p4[g]));
-+                i5 = _mm256_dpbusd_avx_epi32(i5, ua, _mm256_set1_epi32(p5[g]));
++                i0 = _mm256_dpbusd_avx_epi32(i0, ua, _mm256_set1_epi32(mc_load_i32_u(p0 + g * 4)));
++                i1 = _mm256_dpbusd_avx_epi32(i1, ua, _mm256_set1_epi32(mc_load_i32_u(p1 + g * 4)));
++                i2 = _mm256_dpbusd_avx_epi32(i2, ua, _mm256_set1_epi32(mc_load_i32_u(p2 + g * 4)));
++                i3 = _mm256_dpbusd_avx_epi32(i3, ua, _mm256_set1_epi32(mc_load_i32_u(p3 + g * 4)));
++                i4 = _mm256_dpbusd_avx_epi32(i4, ua, _mm256_set1_epi32(mc_load_i32_u(p4 + g * 4)));
++                i5 = _mm256_dpbusd_avx_epi32(i5, ua, _mm256_set1_epi32(mc_load_i32_u(p5 + g * 4)));
 +            }
 +            const __m256 da = dxA[b];
 +            f0 = _mm256_fmadd_ps(_mm256_mul_ps(da, _mm256_set1_ps(b0[b].d)), _mm256_cvtepi32_ps(i0), f0);
@@ -10630,20 +10636,20 @@ index 594da26..21dfad0 100644
 +        __m256 f3 = first_k ? _mm256_setzero_ps() : _mm256_loadu_ps(dst_cols[j + 3] + r0);
 +        for (int b = 0; b < k_cnt; ++b) {
 +            const __m256i * ub = uA + b * 8;
-+            __m256i i0 = _mm256_set1_epi32(bias_scalar == 16 ? b0[b].neg16_sum : (b0[b].neg16_sum << 3));
-+            __m256i i1 = _mm256_set1_epi32(bias_scalar == 16 ? b1[b].neg16_sum : (b1[b].neg16_sum << 3));
-+            __m256i i2 = _mm256_set1_epi32(bias_scalar == 16 ? b2[b].neg16_sum : (b2[b].neg16_sum << 3));
-+            __m256i i3 = _mm256_set1_epi32(bias_scalar == 16 ? b3[b].neg16_sum : (b3[b].neg16_sum << 3));
-+            const int32_t * p0 = (const int32_t *) b0[b].qs;
-+            const int32_t * p1 = (const int32_t *) b1[b].qs;
-+            const int32_t * p2 = (const int32_t *) b2[b].qs;
-+            const int32_t * p3 = (const int32_t *) b3[b].qs;
++            __m256i i0 = _mm256_set1_epi32(bias_scalar == 16 ? b0[b].neg16_sum : (b0[b].neg16_sum * 8));
++            __m256i i1 = _mm256_set1_epi32(bias_scalar == 16 ? b1[b].neg16_sum : (b1[b].neg16_sum * 8));
++            __m256i i2 = _mm256_set1_epi32(bias_scalar == 16 ? b2[b].neg16_sum : (b2[b].neg16_sum * 8));
++            __m256i i3 = _mm256_set1_epi32(bias_scalar == 16 ? b3[b].neg16_sum : (b3[b].neg16_sum * 8));
++            const int8_t * p0 = b0[b].qs;
++            const int8_t * p1 = b1[b].qs;
++            const int8_t * p2 = b2[b].qs;
++            const int8_t * p3 = b3[b].qs;
 +            for (int g = 0; g < 8; ++g) {
 +                const __m256i ua = ub[g];
-+                i0 = _mm256_dpbusd_avx_epi32(i0, ua, _mm256_set1_epi32(p0[g]));
-+                i1 = _mm256_dpbusd_avx_epi32(i1, ua, _mm256_set1_epi32(p1[g]));
-+                i2 = _mm256_dpbusd_avx_epi32(i2, ua, _mm256_set1_epi32(p2[g]));
-+                i3 = _mm256_dpbusd_avx_epi32(i3, ua, _mm256_set1_epi32(p3[g]));
++                i0 = _mm256_dpbusd_avx_epi32(i0, ua, _mm256_set1_epi32(mc_load_i32_u(p0 + g * 4)));
++                i1 = _mm256_dpbusd_avx_epi32(i1, ua, _mm256_set1_epi32(mc_load_i32_u(p1 + g * 4)));
++                i2 = _mm256_dpbusd_avx_epi32(i2, ua, _mm256_set1_epi32(mc_load_i32_u(p2 + g * 4)));
++                i3 = _mm256_dpbusd_avx_epi32(i3, ua, _mm256_set1_epi32(mc_load_i32_u(p3 + g * 4)));
 +            }
 +            const __m256 da = dxA[b];
 +            f0 = _mm256_fmadd_ps(_mm256_mul_ps(da, _mm256_set1_ps(b0[b].d)), _mm256_cvtepi32_ps(i0), f0);
@@ -10671,10 +10677,10 @@ index 594da26..21dfad0 100644
 +        __m256 f0 = first_k ? _mm256_setzero_ps() : _mm256_loadu_ps(dst_cols[j] + r0);
 +        for (int b = 0; b < k_cnt; ++b) {
 +            const __m256i * ub = uA + b * 8;
-+            __m256i i0 = _mm256_set1_epi32(bias_scalar == 16 ? b0[b].neg16_sum : (b0[b].neg16_sum << 3));
-+            const int32_t * p0 = (const int32_t *) b0[b].qs;
++            __m256i i0 = _mm256_set1_epi32(bias_scalar == 16 ? b0[b].neg16_sum : (b0[b].neg16_sum * 8));
++            const int8_t * p0 = b0[b].qs;
 +            for (int g = 0; g < 8; ++g) {
-+                i0 = _mm256_dpbusd_avx_epi32(i0, ub[g], _mm256_set1_epi32(p0[g]));
++                i0 = _mm256_dpbusd_avx_epi32(i0, ub[g], _mm256_set1_epi32(mc_load_i32_u(p0 + g * 4)));
 +            }
 +            f0 = _mm256_fmadd_ps(_mm256_mul_ps(dxA[b], _mm256_set1_ps(b0[b].d)), _mm256_cvtepi32_ps(i0), f0);
 +        }
